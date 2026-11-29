@@ -532,7 +532,7 @@ public class JVMMethodProvider extends MethodProvider {
                 return null;
             });
             put("set(Ljava/lang/Object;Ljava/lang/Object;)V", (targetObject, args, context) -> {
-                targetObject.as(JavaField.class).set(args.get(0).as(Object.class), args.get(0).as(Object.class));
+                targetObject.as(JavaField.class).set(args.get(0).as(Object.class), args.get(1).as(Object.class));
                 return null;
             });
             put("get(Ljava/lang/Object;)Ljava/lang/Object;", (targetObject, args, context) -> targetObject.as(JavaField.class).get(args.get(0).as(Object.class)));
@@ -915,7 +915,7 @@ public class JVMMethodProvider extends MethodProvider {
                         context.provider.setField(classNode.name, field.name, field.desc, object, 0L, context);
                         break; 
                     case "F": 
-                        context.provider.setField(classNode.name, field.name, field.desc, object, 0.0, context);
+                        context.provider.setField(classNode.name, field.name, field.desc, object, 0.0F, context);
                         break; 
                     case "D": 
                         context.provider.setField(classNode.name, field.name, field.desc, object, 0.0D, context);

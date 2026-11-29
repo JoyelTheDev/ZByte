@@ -6,6 +6,7 @@ import dev.joyel.zbyte.executor.providers.Provider;
 import dev.joyel.zbyte.executor.sandbox.SandboxPolicy;
 import dev.joyel.zbyte.executor.sandbox.SandboxedProvider;
 import dev.joyel.zbyte.executor.values.JavaValue;
+import org.objectweb.asm.ConstantDynamic;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 
@@ -21,6 +22,7 @@ public class Context { //FIXME clinit classes
     public Map<String, ClassNode> dictionary;
     public Map<ClassNode, ConstantPool> constantPools;
     public Map<AbstractInsnNode, BiFunction<List<JavaValue>, Context, JavaValue>> customMethodFunc = new HashMap<>();
+    public Map<ConstantDynamic, JavaValue> constantDynamics = Collections.synchronizedMap(new HashMap<>());
     public ThreadStore threadStore = new ThreadStore();
     public Monitor monitor = new Monitor();
     public InsnDispatcher dispatcher = InsnDispatcher.withDefaults();
@@ -39,6 +41,7 @@ public class Context { //FIXME clinit classes
         threadContext.dictionary = dictionary;
         threadContext.constantPools = constantPools;
         threadContext.customMethodFunc = customMethodFunc;
+        threadContext.constantDynamics = constantDynamics;
         threadContext.threadStore = threadStore;
         threadContext.monitor = monitor;
         threadContext.dispatcher = dispatcher;

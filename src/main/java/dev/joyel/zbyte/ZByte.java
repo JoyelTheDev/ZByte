@@ -3,6 +3,7 @@ package dev.joyel.zbyte;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.lang.reflect.Modifier;
 import java.util.AbstractMap.SimpleEntry;
 import java.util.*;
@@ -109,24 +110,24 @@ public class ZByte {
     private Map<String, ClassNode> loadClasspathFile(File file, boolean skipCode) throws IOException {
         Map<String, ClassNode> map = new HashMap<>();
 
-        ZipFile zipIn = new ZipFile(file);
-        Enumeration<? extends ZipEntry> entries = zipIn.entries();
-        while (entries.hasMoreElements()) {
-            ZipEntry ent = entries.nextElement();
-            if (ent.getName().endsWith(".class")) {
-                try {
-                    ClassReader reader = new ClassReader(zipIn.getInputStream(ent));
-                    ClassNode node = new ClassNode();
-                    reader.accept(node, (skipCode ? 0 : 0) | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
-                    map.put(node.name, node);
+        try (ZipFile zipIn = new ZipFile(file)) {
+            Enumeration<? extends ZipEntry> entries = zipIn.entries();
+            while (entries.hasMoreElements()) {
+                ZipEntry ent = entries.nextElement();
+                if (ent.getName().endsWith(".class")) {
+                    try (InputStream in = zipIn.getInputStream(ent)) {
+                        ClassReader reader = new ClassReader(in);
+                        ClassNode node = new ClassNode();
+                        reader.accept(node, (skipCode ? ClassReader.SKIP_CODE : 0) | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+                        map.put(node.name, node);
 
-                    setConstantPool(node, new ConstantPool(reader));
-                } catch (Exception ex) {
-                    logger.warn("Could not load class " + ent.getName() + " from library " + file, ex);
+                        setConstantPool(node, new ConstantPool(reader));
+                    } catch (Exception ex) {
+                        logger.warn("Could not load class " + ent.getName() + " from library " + file, ex);
+                    }
                 }
             }
         }
-        zipIn.close();
 
         return map;
     }
@@ -325,34 +326,6 @@ public class ZByte {
         }
     }
 
-    /**
-     * @deprecated do we need this?
-     */
-    @Deprecated
-    private void computeCallers() {
-        Map<MethodNode, List<Entry<ClassNode, MethodNode>>> callers = new HashMap<>();
-        classes.values().forEach(classNode -> {
-            classNode.methods.forEach(methodNode -> {
-                for (int i = 0; i < methodNode.instructions.size(); i++) {
-                    AbstractInsnNode node = methodNode.instructions.get(i);
-                    if (node instanceof MethodInsnNode) {
-                        MethodInsnNode mn = (MethodInsnNode) node;
-                        ClassNode targetNode = classes.get(mn.owner);
-                        if (targetNode != null) {
-                            targetNode.methods.stream()
-                                    .filter(m -> m.name.equals(mn.name) && m.desc.equals(mn.desc))
-                                    .findFirst()
-                                    .ifPresent(targetMethod -> {
-                                        callers.computeIfAbsent(targetMethod, k -> new ArrayList<>())
-                                                .add(new SimpleEntry<>(classNode, methodNode));
-                                    });
-                        }
-                    }
-                }
-            });
-        });
-    }
-
     public boolean isLibrary(ClassNode classNode) {
         return libraryClassnodes.contains(classNode);
     }
@@ -454,9 +427,6 @@ public class ZByte {
             return;
         }
 
-        logger.info("Computing callers");
-        computeCallers();
-
         if (configuration.isDeleteUselessClasses()) {
         	logger.warn("Warning: You have enabled the option \"delete useless classes\".");
         	logger.warn("This option will delete any classes whose superclasses or interfaces cannot be resolved for certain transformers.");
@@ -486,32 +456,31 @@ public class ZByte {
             classes.values().forEach(Utils::printClass);
         }
 
-        ZipOutputStream zipOut = new ZipOutputStream(new FileOutputStream(configuration.getOutput()));
-        inputPassthrough.forEach((name, val) -> {
-            ZipEntry entry = new ZipEntry(name);
-            try {
-                zipOut.putNextEntry(entry);
-                zipOut.write(val);
-                zipOut.closeEntry();
-            } catch (IOException e) {
-                logger.error("Error writing entry {}", name, e);
-            }
-        });
-
-        classes.values().forEach(classNode -> {
-            try {
-                byte[] b = toByteArray(classNode);
-                if (b != null) {
-                    zipOut.putNextEntry(new ZipEntry(classNode.name + ".class"));
-                    zipOut.write(b);
+        try (ZipOutputStream zipOut = new ZipOutputStream(new FileOutputStream(configuration.getOutput()))) {
+            inputPassthrough.forEach((name, val) -> {
+                ZipEntry entry = new ZipEntry(name);
+                try {
+                    zipOut.putNextEntry(entry);
+                    zipOut.write(val);
                     zipOut.closeEntry();
+                } catch (IOException e) {
+                    logger.error("Error writing entry {}", name, e);
                 }
-            } catch (IOException e) {
-                logger.error("Error writing entry {}", classNode.name, e);
-            }
-        });
+            });
 
-        zipOut.close();
+            classes.values().forEach(classNode -> {
+                try {
+                    byte[] b = toByteArray(classNode);
+                    if (b != null) {
+                        zipOut.putNextEntry(new ZipEntry(classNode.name + ".class"));
+                        zipOut.write(b);
+                        zipOut.closeEntry();
+                    }
+                } catch (IOException e) {
+                    logger.error("Error writing entry {}", classNode.name, e);
+                }
+            });
+        }
     }
 
     public boolean runFromConfig(TransformerConfig config) throws Throwable {

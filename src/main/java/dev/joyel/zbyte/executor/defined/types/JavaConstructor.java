@@ -51,35 +51,40 @@ public class JavaConstructor {
     	}
     	MethodNode method = clazz.getClassNode().methods.stream().filter(m -> m.name.equals("<init>") 
     		&& m.desc.equals(desc)).findFirst().orElse(null);
+    	if (method == null) {
+    		throw new IllegalStateException("Could not find constructor " + clazz.getName() + desc);
+    	}
     	List<JavaValue> javaArgs = new ArrayList<>();
-    	for(int i = 0; i < args.length; i++)
-    	{
-    		Object arg = args[i];
-    		if(arg instanceof Type)
+    	if (args != null) {
+    		for(int i = 0; i < args.length; i++)
     		{
-                Type type = (Type)arg;
-                arg = new JavaClass(type.getInternalName().replace('/', '.'), context);
-            }
-    		if(arg instanceof Boolean)
-    			javaArgs.add(0, new JavaBoolean((Boolean)arg));
-    		else if(arg instanceof Character)
-                javaArgs.add(0, new JavaCharacter((Character)arg));
-    		else if(arg instanceof Byte)
-                javaArgs.add(0, new JavaByte((Byte)arg));
-    		else if(arg instanceof Short)
-                javaArgs.add(0, new JavaShort((Short)arg));
-    		else if(arg instanceof Integer)
-                javaArgs.add(0, new JavaInteger((Integer)arg));
-            else if(arg instanceof Float)
-                javaArgs.add(0, new JavaFloat((Float)arg));
-            else if(arg instanceof Double)
-                javaArgs.add(0, new JavaDouble((Double)arg));
-            else if(arg instanceof Long)
-                javaArgs.add(0, new JavaLong((Long)arg));
-            else if(arg != null && arg.getClass().isArray())
-            	javaArgs.add(new JavaArray(arg));
-            else
-            	javaArgs.add(new JavaObject(arg, argTypes[i]));
+    			Object arg = args[i];
+    			if(arg instanceof Type)
+    			{
+    				Type type = (Type)arg;
+    				arg = new JavaClass(type.getInternalName().replace('/', '.'), context);
+    			}
+    			if(arg instanceof Boolean)
+    				javaArgs.add(new JavaBoolean((Boolean)arg));
+    			else if(arg instanceof Character)
+    				javaArgs.add(new JavaCharacter((Character)arg));
+    			else if(arg instanceof Byte)
+    				javaArgs.add(new JavaByte((Byte)arg));
+    			else if(arg instanceof Short)
+    				javaArgs.add(new JavaShort((Short)arg));
+    			else if(arg instanceof Integer)
+    				javaArgs.add(new JavaInteger((Integer)arg));
+    			else if(arg instanceof Float)
+    				javaArgs.add(new JavaFloat((Float)arg));
+    			else if(arg instanceof Double)
+    				javaArgs.add(new JavaDouble((Double)arg));
+    			else if(arg instanceof Long)
+    				javaArgs.add(new JavaLong((Long)arg));
+    			else if(arg != null && arg.getClass().isArray())
+    				javaArgs.add(new JavaArray(arg));
+    			else
+    				javaArgs.add(new JavaObject(arg, argTypes[i]));
+    		}
     	}
     	JavaObject instance = new JavaObject(clazz.getName().replace(".", "/"));
     	context.provider.invokeMethod(clazz.getName().replace(".", "/"), method.name, method.desc,

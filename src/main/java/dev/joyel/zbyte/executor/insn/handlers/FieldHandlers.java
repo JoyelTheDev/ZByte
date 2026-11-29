@@ -16,6 +16,7 @@ import org.objectweb.asm.tree.FieldInsnNode;
 
 import java.util.AbstractMap;
 import java.util.Map.Entry;
+import java.util.Objects;
 
 public final class FieldHandlers {
     private FieldHandlers() {
@@ -44,19 +45,26 @@ public final class FieldHandlers {
         Type type = Type.getType(cast.desc);
         Object provided = context.provider.getField(cast.owner, cast.name, cast.desc, instance, context);
         if (provided == null && type.getSort() != Type.OBJECT && type.getSort() != Type.ARRAY) {
-            ClassNode fieldClass = null;
-            for (ClassNode cn : context.dictionary.values()) {
-                if (cn.name.equals(cast.owner)) {
-                    fieldClass = cn;
-                    break;
+            Object rawValue = null;
+            if (instance == null && context.dictionary != null) {
+                ClassNode fieldClass = context.dictionary.get(cast.owner);
+                if (fieldClass == null) {
+                    for (ClassNode cn : context.dictionary.values()) {
+                        if (cn.name.equals(cast.owner)) {
+                            fieldClass = cn;
+                            break;
+                        }
+                    }
+                }
+                if (fieldClass != null) {
+                    rawValue = fieldClass.fields.stream()
+                            .filter(field -> field.name.equals(cast.name) && field.desc.equals(cast.desc))
+                            .map(field -> field.value)
+                            .filter(Objects::nonNull)
+                            .findFirst().orElse(null);
                 }
             }
-            provided = fieldClass.fields.stream()
-                    .filter(field -> field.name.equals(cast.name) && field.desc.equals(cast.desc))
-                    .findFirst().orElse(null).value;
-            if (type.getSort() == Type.BOOLEAN) {
-                provided = (Integer) provided != 0;
-            }
+            provided = defaultOrConvertPrimitive(type.getSort(), rawValue);
             context.provider.setField(cast.owner, cast.name, cast.desc, instance, provided, context);
         }
         StackOps.push(f.stack, type.getSort(), provided, (stack, value) -> {
@@ -85,5 +93,34 @@ public final class FieldHandlers {
                     new AbstractMap.SimpleEntry<>(MethodExecutor.convert(MethodExecutor.value(value), cast.desc), value.type()));
         }
         f.context.provider.setField(cast.owner, cast.name, cast.desc, instance, MethodExecutor.convert(MethodExecutor.value(value), cast.desc), f.context);
+    }
+
+    private static Object defaultOrConvertPrimitive(int sort, Object rawValue) {
+        switch (sort) {
+            case Type.BOOLEAN:
+                if (rawValue instanceof Boolean) {
+                    return rawValue;
+                }
+                return rawValue instanceof Number && ((Number) rawValue).intValue() != 0;
+            case Type.CHAR:
+                if (rawValue instanceof Character) {
+                    return rawValue;
+                }
+                return rawValue instanceof Number ? (char) ((Number) rawValue).intValue() : '\u0000';
+            case Type.BYTE:
+                return rawValue instanceof Number ? ((Number) rawValue).byteValue() : (byte) 0;
+            case Type.SHORT:
+                return rawValue instanceof Number ? ((Number) rawValue).shortValue() : (short) 0;
+            case Type.INT:
+                return rawValue instanceof Number ? ((Number) rawValue).intValue() : 0;
+            case Type.FLOAT:
+                return rawValue instanceof Number ? ((Number) rawValue).floatValue() : 0.0F;
+            case Type.LONG:
+                return rawValue instanceof Number ? ((Number) rawValue).longValue() : 0L;
+            case Type.DOUBLE:
+                return rawValue instanceof Number ? ((Number) rawValue).doubleValue() : 0.0D;
+            default:
+                return rawValue;
+        }
     }
 }

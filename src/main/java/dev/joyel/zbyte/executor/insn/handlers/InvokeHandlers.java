@@ -9,19 +9,10 @@ import dev.joyel.zbyte.executor.exceptions.ExecutionException;
 import dev.joyel.zbyte.executor.exceptions.NoSuchMethodHandlerException;
 import dev.joyel.zbyte.executor.insn.ExecutionFrame;
 import dev.joyel.zbyte.executor.insn.InsnDispatcher;
-import dev.joyel.zbyte.executor.values.JavaArray;
-import dev.joyel.zbyte.executor.values.JavaBoolean;
-import dev.joyel.zbyte.executor.values.JavaByte;
-import dev.joyel.zbyte.executor.values.JavaCharacter;
-import dev.joyel.zbyte.executor.values.JavaDouble;
-import dev.joyel.zbyte.executor.values.JavaFloat;
-import dev.joyel.zbyte.executor.values.JavaInteger;
-import dev.joyel.zbyte.executor.values.JavaLong;
-import dev.joyel.zbyte.executor.values.JavaObject;
-import dev.joyel.zbyte.executor.values.JavaShort;
-import dev.joyel.zbyte.executor.values.JavaTop;
-import dev.joyel.zbyte.executor.values.JavaValue;
+import dev.joyel.zbyte.executor.values.*;
 import dev.joyel.zbyte.utils.TypeStore;
+import org.objectweb.asm.ConstantDynamic;
+import org.objectweb.asm.Handle;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
@@ -107,72 +98,161 @@ public final class InvokeHandlers {
 
     private static void invokeDynamic(ExecutionFrame f, AbstractInsnNode insn) {
         Context context = f.context;
-        if (!context.customMethodFunc.containsKey(insn)) {
-            throw new ExecutionException(new UnsupportedOperationException());
-        }
         InvokeDynamicInsnNode cast = (InvokeDynamicInsnNode) insn;
-        List<JavaValue> args = new ArrayList<>();
-        args.add(new JavaObject(null, "java/lang/invoke/MethodHandles$Lookup"));
-        args.add(JavaValue.valueOf(cast.name));
-        args.add(new JavaObject(cast.desc, "java/lang/invoke/MethodType"));
-        Type[] argumentTypes = Type.getArgumentTypes(cast.bsm.getDesc());
-        for (int i = 0; i < cast.bsmArgs.length; i++) {
-            args.add(bootstrapArgument(context, cast.bsmArgs[i], argumentTypes[i + 3]));
-        }
-        List<JavaValue> pulled = new ArrayList<>();
-        List<Type> types = new ArrayList<>(Arrays.asList(Type.getArgumentTypes(cast.desc)));
-        Collections.reverse(types);
-        for (Type t : types) {
-            if (t.getSort() == Type.LONG || t.getSort() == Type.DOUBLE) {
-                if (!(f.stack.get(0) instanceof JavaTop)) {
-                    throw new ExecutionException("Expected JavaTop");
-                }
-                f.stack.remove(0);
+        Type[] dynamicArgTypes = Type.getArgumentTypes(cast.desc);
+        if (context.customMethodFunc.containsKey(insn)) {
+            List<JavaValue> args = new ArrayList<>();
+            args.add(new JavaObject(null, "java/lang/invoke/MethodHandles$Lookup"));
+            args.add(JavaValue.valueOf(cast.name));
+            args.add(new JavaObject(cast.desc, "java/lang/invoke/MethodType"));
+            Type[] argumentTypes = Type.getArgumentTypes(cast.bsm.getDesc());
+            for (int i = 0; i < cast.bsmArgs.length; i++) {
+                Type declared = i + 3 < argumentTypes.length
+                        ? argumentTypes[i + 3]
+                        : (argumentTypes.length > 0 ? argumentTypes[argumentTypes.length - 1] : Type.getType(Object.class));
+                args.add(bootstrapArgument(context, cast.bsmArgs[i], declared));
             }
-            pulled.add(0, f.stack.remove(0).copy());
+            args.addAll(popArguments(f.stack, dynamicArgTypes, null));
+            applyCustom(f, insn, args, Type.getReturnType(cast.desc));
+            return;
         }
-        args.addAll(pulled);
-        applyCustom(f, insn, args, Type.getReturnType(cast.desc));
+        if (cast.bsm != null && "java/lang/invoke/StringConcatFactory".equals(cast.bsm.getOwner())) {
+            String result = evaluateStringConcat(f, cast, dynamicArgTypes);
+            f.stack.add(0, new JavaObject(result, "java/lang/String"));
+            return;
+        }
+        throw new ExecutionException(new UnsupportedOperationException());
     }
 
-    private static JavaValue bootstrapArgument(Context context, Object arg, Type declared) {
-        if (arg.getClass() == Type.class) {
-            Type type = (Type) arg;
-            return JavaValue.valueOf(new JavaClass(type.getInternalName().replace('/', '.'), context));
+    private static String evaluateStringConcat(ExecutionFrame f, InvokeDynamicInsnNode cast, Type[] dynamicArgTypes) {
+        String bsmName = cast.bsm.getName();
+        if (!"makeConcat".equals(bsmName) && !"makeConcatWithConstants".equals(bsmName)) {
+            throw new ExecutionException(new UnsupportedOperationException());
+        }
+        List<JavaValue> pulled = popArguments(f.stack, dynamicArgTypes, null);
+        if ("makeConcat".equals(bsmName)) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < pulled.size(); i++) {
+                sb.append(formatConcatArg(pulled.get(i), dynamicArgTypes[i]));
+            }
+            return sb.toString();
+        }
+        if (cast.bsmArgs == null || cast.bsmArgs.length == 0 || !(cast.bsmArgs[0] instanceof String)) {
+            throw new ExecutionException("Expected String recipe for StringConcatFactory.makeConcatWithConstants");
+        }
+        String recipe = (String) cast.bsmArgs[0];
+        StringBuilder sb = new StringBuilder();
+        int argIdx = 0;
+        int constIdx = 1;
+        for (int i = 0; i < recipe.length(); i++) {
+            char ch = recipe.charAt(i);
+            if (ch == '\1') {
+                if (argIdx >= pulled.size()) {
+                    throw new ExecutionException("StringConcatFactory recipe argument index out of bounds: " + argIdx);
+                }
+                sb.append(formatConcatArg(pulled.get(argIdx), dynamicArgTypes[argIdx]));
+                argIdx++;
+            } else if (ch == '\2') {
+                if (constIdx >= cast.bsmArgs.length) {
+                    throw new ExecutionException("StringConcatFactory recipe constant index out of bounds: " + constIdx);
+                }
+                Object constant = cast.bsmArgs[constIdx++];
+                if (constant instanceof ConstantDynamic) {
+                    constant = MethodExecutor.value(ConstantHandlers.resolveConstantDynamicValue(f.context, (ConstantDynamic) constant));
+                }
+                sb.append(constant);
+            } else {
+                sb.append(ch);
+            }
+        }
+        return sb.toString();
+    }
+
+    private static String formatConcatArg(JavaValue value, Type type) {
+        switch (type.getSort()) {
+            case Type.BOOLEAN:
+                return Boolean.toString(value instanceof JavaBoolean ? value.booleanValue() : value.intValue() != 0);
+            case Type.CHAR:
+                return Character.toString(value instanceof JavaCharacter
+                        ? ((JavaCharacter) value).charValue()
+                        : (char) value.intValue());
+            case Type.BYTE:
+                return Byte.toString(value instanceof JavaByte
+                        ? ((JavaByte) value).byteValue()
+                        : (byte) value.intValue());
+            case Type.SHORT:
+                return Short.toString(value instanceof JavaShort
+                        ? ((JavaShort) value).shortValue()
+                        : (short) value.intValue());
+            case Type.INT:
+                return Integer.toString(value.intValue());
+            case Type.LONG:
+                return Long.toString(value.longValue());
+            case Type.FLOAT:
+                return Float.toString(value.floatValue());
+            case Type.DOUBLE:
+                return Double.toString(value.doubleValue());
+            default:
+                return String.valueOf(value.value());
+        }
+    }
+
+    static JavaValue bootstrapArgument(Context context, Object arg, Type declared) {
+        if (arg instanceof ConstantDynamic) {
+            JavaValue resolved = ConstantHandlers.resolveConstantDynamicValue(context, (ConstantDynamic) arg);
+            if ((declared.getSort() == Type.OBJECT || declared.getSort() == Type.ARRAY)
+                    && (resolved instanceof JavaObject || resolved instanceof JavaArray)) {
+                return resolved;
+            }
+            arg = MethodExecutor.value(resolved);
+        }
+        if (arg == null) {
+            return JavaValue.valueOf(null);
+        }
+        if (arg instanceof Type) {
+            return ConstantHandlers.constantTypeValue(context, (Type) arg);
+        }
+        if (arg instanceof Handle) {
+            return JavaValue.valueOf(ConstantHandlers.toJavaHandle((Handle) arg));
         }
         switch (declared.getSort()) {
             case Type.BOOLEAN:
-                return new JavaBoolean((Boolean) arg);
+                return new JavaBoolean(arg instanceof Boolean ? (Boolean) arg : ((Number) arg).intValue() != 0);
             case Type.CHAR:
-                return new JavaCharacter((Character) arg);
+                return new JavaCharacter(arg instanceof Character ? (Character) arg : (char) ((Number) arg).intValue());
             case Type.BYTE:
-                return new JavaByte((Byte) arg);
+                return new JavaByte(((Number) arg).byteValue());
             case Type.SHORT:
-                return new JavaShort((Short) arg);
+                return new JavaShort(((Number) arg).shortValue());
             case Type.INT:
-                return new JavaInteger((Integer) arg);
+                return new JavaInteger(((Number) arg).intValue());
             case Type.FLOAT:
-                return new JavaFloat((Float) arg);
+                return new JavaFloat(((Number) arg).floatValue());
             case Type.LONG:
-                return new JavaLong((Long) arg);
+                return new JavaLong(((Number) arg).longValue());
             case Type.DOUBLE:
-                return new JavaDouble((Double) arg);
+                return new JavaDouble(((Number) arg).doubleValue());
             default:
                 return JavaValue.valueOf(arg);
         }
     }
 
     private static List<JavaValue> popArguments(ExecutionFrame f, MethodInsnNode cast, boolean detailed) {
-        List<JavaValue> stack = f.stack;
-        Type[] argumentTypes = Type.getArgumentTypes(cast.desc);
+        String detail = detailed
+                ? " while invoking " + cast.owner + " " + cast.name + " " + cast.desc
+                : null;
+        return popArguments(f.stack, Type.getArgumentTypes(cast.desc), detail);
+    }
+
+    private static List<JavaValue> popArguments(List<JavaValue> stack, Type[] argumentTypes, String errorDetail) {
         List<JavaValue> args = new ArrayList<>();
         List<Type> reversed = new ArrayList<>(Arrays.asList(argumentTypes));
         Collections.reverse(reversed);
         for (Type t : reversed) {
             if (t.getSort() == Type.LONG || t.getSort() == Type.DOUBLE) {
                 if (!(stack.get(0) instanceof JavaTop)) {
-                    if (detailed) {
-                        throw new ExecutionException("Expected JavaTop while invoking " + cast.owner + " " + cast.name + " " + cast.desc + ", but got " + stack.get(0).getClass().getSimpleName());
+                    if (errorDetail != null) {
+                        throw new ExecutionException("Expected JavaTop" + errorDetail + ", but got " + stack.get(0).getClass().getSimpleName());
                     }
                     throw new ExecutionException("Expected JavaTop");
                 }
@@ -231,7 +311,7 @@ public final class InvokeHandlers {
         }
     }
 
-    private static void pushReturned(List<JavaValue> stack, Type type, Object provided) {
+    static void pushReturned(List<JavaValue> stack, Type type, Object provided) {
         StackOps.push(stack, type.getSort(), provided, InvokeHandlers::pushReturnedReference);
     }
 
