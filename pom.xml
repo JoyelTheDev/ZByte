@@ -11,7 +11,6 @@
         <version.ssvm>master-SNAPSHOT</version.ssvm>
         <maven.compiler.release>25</maven.compiler.release>
         <ssvm.exclude>**/ssvm/**</ssvm.exclude>
-        <version.javafx>25.0.1</version.javafx>
     </properties>
     <build>
         <sourceDirectory>src/main/java</sourceDirectory>
@@ -80,6 +79,9 @@
                         <manifest>
                             <mainClass>dev.joyel.zbyte.Main</mainClass>
                         </manifest>
+                        <manifestEntries>
+                            <Enable-Native-Access>ALL-UNNAMED</Enable-Native-Access>
+                        </manifestEntries>
                     </archive>
                 </configuration>
             </plugin>
@@ -93,22 +95,9 @@
     </repositories>
     <dependencies>
         <dependency>
-            <groupId>org.openjfx</groupId>
-            <artifactId>javafx-base</artifactId>
-            <version>${version.javafx}</version>
-            <classifier>${javafx.platform}</classifier>
-        </dependency>
-        <dependency>
-            <groupId>org.openjfx</groupId>
-            <artifactId>javafx-graphics</artifactId>
-            <version>${version.javafx}</version>
-            <classifier>${javafx.platform}</classifier>
-        </dependency>
-        <dependency>
-            <groupId>org.openjfx</groupId>
-            <artifactId>javafx-controls</artifactId>
-            <version>${version.javafx}</version>
-            <classifier>${javafx.platform}</classifier>
+            <groupId>com.formdev</groupId>
+            <artifactId>flatlaf</artifactId>
+            <version>3.6.1</version>
         </dependency>
         <dependency>
             <groupId>commons-cli</groupId>
@@ -213,63 +202,6 @@
         </dependency>
     </dependencies>
     <profiles>
-        <profile>
-            <id>javafx-win</id>
-            <activation>
-                <os>
-                    <family>windows</family>
-                </os>
-            </activation>
-            <properties>
-                <javafx.platform>win</javafx.platform>
-            </properties>
-        </profile>
-        <profile>
-            <id>javafx-linux</id>
-            <activation>
-                <os>
-                    <name>linux</name>
-                </os>
-            </activation>
-            <properties>
-                <javafx.platform>linux</javafx.platform>
-            </properties>
-        </profile>
-        <profile>
-            <id>javafx-linux-aarch64</id>
-            <activation>
-                <os>
-                    <name>linux</name>
-                    <arch>aarch64</arch>
-                </os>
-            </activation>
-            <properties>
-                <javafx.platform>linux-aarch64</javafx.platform>
-            </properties>
-        </profile>
-        <profile>
-            <id>javafx-mac</id>
-            <activation>
-                <os>
-                    <family>mac</family>
-                </os>
-            </activation>
-            <properties>
-                <javafx.platform>mac</javafx.platform>
-            </properties>
-        </profile>
-        <profile>
-            <id>javafx-mac-aarch64</id>
-            <activation>
-                <os>
-                    <family>mac</family>
-                    <arch>aarch64</arch>
-                </os>
-            </activation>
-            <properties>
-                <javafx.platform>mac-aarch64</javafx.platform>
-            </properties>
-        </profile>
         <profile>
             <id>ssvm</id>
             <properties>

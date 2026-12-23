@@ -1,139 +1,160 @@
 package dev.joyel.zbyte.gui;
 
+import com.formdev.flatlaf.FlatDarkLaf;
 import dev.joyel.zbyte.Main;
 import dev.joyel.zbyte.transformers.DelegatingTransformer;
 import dev.joyel.zbyte.transformers.Transformer;
-import javafx.application.Application;
-import javafx.application.Platform;
-import javafx.geometry.Insets;
-import javafx.scene.Scene;
-import javafx.scene.control.*;
-import javafx.scene.layout.*;
-import javafx.stage.FileChooser;
-import javafx.stage.Stage;
 
+import javax.swing.*;
+import javax.swing.filechooser.FileNameExtensionFilter;
+import java.awt.*;
 import java.io.*;
 import java.lang.reflect.Modifier;
 import java.nio.charset.Charset;
 import java.nio.file.*;
 import java.util.*;
+import java.util.List;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
-public class Gui extends Application {
+public class Gui {
 
     private static final String PACKAGE = "dev/joyel/zbyte/transformers/";
     private static final int MAX_LOG_CHARS = 500_000;
 
-    private final TextField input = new TextField();
-    private final TextField output = new TextField();
-    private final TextArea classpath = new TextArea();
-    private final TextArea transformers = new TextArea();
-    private final CheckBox patchAsm = new CheckBox("Patch ASM crashers");
-    private final CheckBox sandbox = new CheckBox("Sandbox");
-    private final TextArea log = new TextArea();
-    private final Button detect = new Button("Detect");
-    private final Button run = new Button("Deobfuscate");
-    private final Button stop = new Button("Stop");
-    private final Label status = new Label("Ready");
+    private final JFrame frame = new JFrame("ZByte");
+    private final JTextField input = new JTextField();
+    private final JTextField output = new JTextField();
+    private final JTextArea classpath = new JTextArea(3, 40);
+    private final JTextArea transformers = new JTextArea(8, 40);
+    private final JCheckBox patchAsm = new JCheckBox("Patch ASM crashers");
+    private final JCheckBox sandbox = new JCheckBox("Sandbox", true);
+    private final JTextArea log = new JTextArea(12, 40);
+    private final JButton detect = new JButton("Detect");
+    private final JButton run = new JButton("Deobfuscate");
+    private final JButton stop = new JButton("Stop");
+    private final JLabel status = new JLabel("Ready");
 
     private Process process;
 
     public static void main(String[] args) {
-        launch(Gui.class, args);
+        SwingUtilities.invokeLater(() -> {
+            FlatDarkLaf.setup();
+            new Gui().show();
+        });
     }
 
-    @Override
-    public void start(Stage stage) {
-        classpath.setPromptText("Optional: one library jar or folder per line (for example rt.jar)");
-        classpath.setPrefRowCount(3);
-        transformers.setPromptText("One per line, applied from top to bottom. Indent options under a \"name:\" line.");
-        transformers.setPrefRowCount(8);
+    private void show() {
+        classpath.setToolTipText("Optional: one library jar or folder per line (for example rt.jar)");
+        transformers.setToolTipText("One per line, applied from top to bottom. Indent options under a \"name:\" line.");
         log.setEditable(false);
-        log.setStyle("-fx-font-family: monospace;");
-        sandbox.setSelected(true);
-        stop.setDisable(true);
+        log.setFont(new Font(Font.MONOSPACED, Font.PLAIN, log.getFont().getSize()));
+        stop.setEnabled(false);
 
-        ComboBox<String> available = new ComboBox<>();
-        available.getItems().setAll(findTransformers());
-        available.setPromptText("Choose a transformer");
-        available.setMaxWidth(Double.MAX_VALUE);
-        Button add = new Button("Add");
-        add.setOnAction(e -> {
-            if (available.getValue() != null) {
-                String text = transformers.getText();
-                String separator = text.isEmpty() || text.endsWith("\n") ? "" : "\n";
-                transformers.appendText(separator + available.getValue() + "\n");
+        JComboBox<String> available = new JComboBox<>(findTransformers().toArray(String[]::new));
+        JButton add = new JButton("Add");
+        add.addActionListener(e -> {
+            if (available.getSelectedItem() != null) {
+                appendLine(transformers, (String) available.getSelectedItem());
             }
         });
-        HBox.setHgrow(available, Priority.ALWAYS);
 
-        Button browseInput = new Button("Browse");
-        browseInput.setOnAction(e -> {
-            File file = chooser().showOpenDialog(stage);
-            if (file != null) {
-                input.setText(file.getAbsolutePath());
+        JButton browseInput = new JButton("Browse");
+        browseInput.addActionListener(e -> {
+            JFileChooser chooser = chooser();
+            if (chooser.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION) {
+                String path = chooser.getSelectedFile().getAbsolutePath();
+                input.setText(path);
                 if (output.getText().isBlank()) {
-                    output.setText(file.getAbsolutePath().replaceFirst("(?i)(\\.jar)?$", "-deobf.jar"));
+                    output.setText(path.replaceFirst("(?i)(\\.jar)?$", "-deobf.jar"));
                 }
             }
         });
-        Button browseOutput = new Button("Browse");
-        browseOutput.setOnAction(e -> {
-            File file = chooser().showSaveDialog(stage);
-            if (file != null) {
-                output.setText(file.getAbsolutePath());
+        JButton browseOutput = new JButton("Browse");
+        browseOutput.addActionListener(e -> {
+            JFileChooser chooser = chooser();
+            if (chooser.showSaveDialog(frame) == JFileChooser.APPROVE_OPTION) {
+                output.setText(chooser.getSelectedFile().getAbsolutePath());
             }
         });
-        Button addLibraries = new Button("Add jars");
-        addLibraries.setOnAction(e -> {
-            List<File> files = chooser().showOpenMultipleDialog(stage);
-            if (files != null) {
-                files.forEach(file -> {
-                    String text = classpath.getText();
-                    String separator = text.isEmpty() || text.endsWith("\n") ? "" : "\n";
-                    classpath.appendText(separator + file.getAbsolutePath() + "\n");
-                });
+        JButton addLibraries = new JButton("Add jars");
+        addLibraries.addActionListener(e -> {
+            JFileChooser chooser = chooser();
+            chooser.setMultiSelectionEnabled(true);
+            if (chooser.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION) {
+                for (File file : chooser.getSelectedFiles()) {
+                    appendLine(classpath, file.getAbsolutePath());
+                }
             }
         });
 
-        detect.setOnAction(e -> execute(true));
-        run.setOnAction(e -> execute(false));
-        stop.setOnAction(e -> kill());
+        detect.addActionListener(e -> execute(true));
+        run.addActionListener(e -> execute(false));
+        stop.addActionListener(e -> kill());
 
-        GridPane form = new GridPane();
-        form.setHgap(8);
-        form.setVgap(8);
-        ColumnConstraints grow = new ColumnConstraints();
-        grow.setHgrow(Priority.ALWAYS);
-        form.getColumnConstraints().addAll(new ColumnConstraints(90), grow, new ColumnConstraints(90));
-        form.addRow(0, new Label("Input jar"), input, browseInput);
-        form.addRow(1, new Label("Output jar"), output, browseOutput);
-        form.addRow(2, new Label("Classpath"), classpath, addLibraries);
-        form.addRow(3, new Label("Transformers"), new HBox(8, available, add));
-        form.add(transformers, 1, 4);
+        JPanel form = new JPanel(new GridBagLayout());
+        addRow(form, 0, "Input jar", input, browseInput);
+        addRow(form, 1, "Output jar", output, browseOutput);
+        addRow(form, 2, "Classpath", new JScrollPane(classpath), addLibraries);
+        addRow(form, 3, "Transformers", available, add);
+        addRow(form, 4, "", new JScrollPane(transformers), null);
 
-        VBox root = new VBox(8, form, new HBox(16, patchAsm, sandbox),
-                new HBox(8, detect, run, stop, status), log);
-        root.setPadding(new Insets(12));
-        VBox.setVgrow(log, Priority.ALWAYS);
+        JPanel options = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        options.add(patchAsm);
+        options.add(sandbox);
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        actions.add(detect);
+        actions.add(run);
+        actions.add(stop);
+        actions.add(status);
 
-        stage.setTitle("ZByte");
-        stage.setScene(new Scene(root, 820, 720));
-        stage.show();
+        JPanel top = new JPanel();
+        top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
+        top.add(form);
+        top.add(options);
+        top.add(actions);
+
+        JPanel root = new JPanel(new BorderLayout(0, 8));
+        root.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        root.add(top, BorderLayout.NORTH);
+        root.add(new JScrollPane(log), BorderLayout.CENTER);
+
+        frame.setContentPane(root);
+        frame.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
+        Runtime.getRuntime().addShutdownHook(new Thread(this::kill));
+        frame.setSize(820, 720);
+        frame.setLocationRelativeTo(null);
+        frame.setVisible(true);
     }
 
-    @Override
-    public void stop() {
-        kill();
+    private static void addRow(JPanel form, int row, String label, Component field, Component button) {
+        GridBagConstraints constraints = new GridBagConstraints();
+        constraints.gridy = row;
+        constraints.insets = new Insets(4, 4, 4, 4);
+        constraints.fill = GridBagConstraints.HORIZONTAL;
+        constraints.anchor = GridBagConstraints.WEST;
+        constraints.gridx = 0;
+        form.add(new JLabel(label), constraints);
+        constraints.gridx = 1;
+        constraints.weightx = 1;
+        form.add(field, constraints);
+        if (button != null) {
+            constraints.gridx = 2;
+            constraints.weightx = 0;
+            form.add(button, constraints);
+        }
     }
 
-    private static FileChooser chooser() {
-        FileChooser chooser = new FileChooser();
-        chooser.getExtensionFilters().addAll(
-                new FileChooser.ExtensionFilter("Jar files", "*.jar"),
-                new FileChooser.ExtensionFilter("All files", "*.*"));
+    private static void appendLine(JTextArea area, String line) {
+        String text = area.getText();
+        String separator = text.isEmpty() || text.endsWith("\n") ? "" : "\n";
+        area.append(separator + line + "\n");
+    }
+
+    private static JFileChooser chooser() {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setFileFilter(new FileNameExtensionFilter("Jar files", "jar"));
         return chooser;
     }
 
@@ -173,7 +194,7 @@ public class Gui extends Application {
             return;
         }
 
-        log.clear();
+        log.setText("");
         setRunning(true);
         status.setText("Running");
         Process current = process;
@@ -189,17 +210,17 @@ public class Gui extends Application {
             int read;
             while ((read = reader.read(buffer)) != -1) {
                 synchronized (pending) {
-                    boolean idle = pending.isEmpty();
+                    boolean idle = pending.length() == 0;
                     pending.append(buffer, 0, read);
                     if (idle) {
-                        Platform.runLater(() -> flush(pending));
+                        SwingUtilities.invokeLater(() -> flush(pending));
                     }
                 }
             }
         } catch (IOException e) {
-            Platform.runLater(() -> log.appendText("Lost process output: " + e.getMessage() + "\n"));
+            SwingUtilities.invokeLater(() -> log.append("Lost process output: " + e.getMessage() + "\n"));
         }
-        current.onExit().thenAccept(done -> Platform.runLater(() -> {
+        current.onExit().thenAccept(done -> SwingUtilities.invokeLater(() -> {
             setRunning(false);
             status.setText(done.exitValue() == 0 ? "Finished" : "Failed or stopped (exit code " + done.exitValue() + ")");
         }));
@@ -207,20 +228,20 @@ public class Gui extends Application {
 
     private void flush(StringBuilder pending) {
         synchronized (pending) {
-            log.appendText(pending.toString());
+            log.append(pending.toString());
             pending.setLength(0);
         }
-        int excess = log.getLength() - MAX_LOG_CHARS;
+        int excess = log.getDocument().getLength() - MAX_LOG_CHARS;
         if (excess > 0) {
-            log.deleteText(0, excess);
-            log.end();
+            log.replaceRange("", 0, excess);
         }
+        log.setCaretPosition(log.getDocument().getLength());
     }
 
     private void setRunning(boolean running) {
-        detect.setDisable(running);
-        run.setDisable(running);
-        stop.setDisable(!running);
+        detect.setEnabled(!running);
+        run.setEnabled(!running);
+        stop.setEnabled(running);
     }
 
     private void kill() {

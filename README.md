@@ -62,7 +62,7 @@ Run the jar with no arguments:
 java -jar zbyte.jar
 ```
 
-Each release has one jar per platform: `win`, `linux`, `linux-aarch64`, `mac` (Intel) and `mac-aarch64` (Apple Silicon). A local build targets your own OS. To build for another one, add `-Djavafx.platform=win` (or any name above).
+The same jar works on Windows, Linux and macOS.
 
 ## Docs
 

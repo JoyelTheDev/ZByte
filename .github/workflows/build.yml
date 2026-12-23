@@ -40,14 +40,25 @@ jobs:
           echo "next_number=$NEXT_NUM" >> "$GITHUB_OUTPUT"
 
       - name: Build
+        run: mvn -B -ntp clean package -DskipTests
+
+      - name: Package
+        id: package
         env:
           NEXT_NUM: ${{ steps.meta.outputs.next_number }}
         run: |
-          mkdir dist
-          for PLATFORM in win linux mac mac-aarch64; do
-            mvn -B -ntp clean package -DskipTests -Djavafx.platform="$PLATFORM"
-            cp target/zbyte-1.0.0.jar "dist/zbyte-${NEXT_NUM}-${PLATFORM}.jar"
-          done
+          SRC_JAR=$(ls target/zbyte-*.jar | grep -v '^target/original-' | head -n1)
+
+          if [ -z "$SRC_JAR" ] || [ ! -f "$SRC_JAR" ]; then
+            echo "::error::Shaded jar not found"
+            ls -la target/
+            exit 1
+          fi
+
+          JAR_NAME="zbyte-${NEXT_NUM}.jar"
+          cp "$SRC_JAR" "$JAR_NAME"
+
+          echo "jar=$JAR_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Generate changelog
         env:
@@ -74,13 +85,13 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
-          name: zbyte-${{ steps.meta.outputs.next_number }}
-          path: dist/*.jar
+          name: ${{ steps.package.outputs.jar }}
+          path: ${{ steps.package.outputs.jar }}
 
       - name: Publish release
         uses: softprops/action-gh-release@v3.1.0
         with:
-          files: dist/*.jar
+          files: ${{ steps.package.outputs.jar }}
           tag_name: v${{ steps.meta.outputs.next_number }}
           name: ZByte Build ${{ steps.meta.outputs.next_number }}
           body_path: CHANGELOG.md
