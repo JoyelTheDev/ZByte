@@ -44,7 +44,7 @@ jobs:
           NEXT_NUM: ${{ steps.meta.outputs.next_number }}
         run: |
           mkdir dist
-          for PLATFORM in win linux linux-aarch64 mac mac-aarch64; do
+          for PLATFORM in win linux mac mac-aarch64; do
             mvn -B -ntp clean package -DskipTests -Djavafx.platform="$PLATFORM"
             cp target/zbyte-1.0.0.jar "dist/zbyte-${NEXT_NUM}-${PLATFORM}.jar"
           done
