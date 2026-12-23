@@ -9,6 +9,7 @@ import dev.joyel.zbyte.config.TransformerConfig;
 import dev.joyel.zbyte.config.TransformerConfigDeserializer;
 import dev.joyel.zbyte.exceptions.NoClassInPathException;
 import dev.joyel.zbyte.exceptions.PreventableStackOverflowError;
+import dev.joyel.zbyte.gui.Gui;
 import org.apache.commons.cli.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,6 +18,10 @@ import java.io.File;
 
 public class Main {
     public static void main(String[] args) throws ClassNotFoundException {
+        if (args.length == 0) {
+            Gui.main(args);
+            return;
+        }
         System.exit(run(args));
     }
 

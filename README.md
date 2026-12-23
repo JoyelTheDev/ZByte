@@ -54,6 +54,16 @@ java  -jar zbyte.jar --config config.yml
 
 If the result is still obfuscated, run detection on `output.jar` and go again. Undo layers in the reverse order they were applied.
 
+## GUI
+
+Run the jar with no arguments:
+
+```bash
+java -jar zbyte.jar
+```
+
+Each release has one jar per platform: `win`, `linux`, `linux-aarch64`, `mac` (Intel) and `mac-aarch64` (Apple Silicon). A local build targets your own OS. To build for another one, add `-Djavafx.platform=win` (or any name above).
+
 ## Docs
 
 - [Usage](docs/usage.md): options, ordering, library use
