@@ -1,6 +1,8 @@
 package dev.joyel.zbyte.gui;
 
 import dev.joyel.zbyte.Main;
+import dev.joyel.zbyte.trace.Recovery;
+import dev.joyel.zbyte.trace.TraceAgent;
 import dev.joyel.zbyte.transformers.DelegatingTransformer;
 import dev.joyel.zbyte.transformers.Transformer;
 
@@ -35,6 +37,7 @@ public class Gui {
     private final JButton run = new JButton("Deobfuscate");
     private final JButton stop = new JButton("Stop");
     private final JLabel status = new JLabel("Ready");
+    private final JButton trace = new JButton("Trace run");
 
     private Process process;
     private Map<String, Object> loaded = Map.of();
@@ -118,11 +121,19 @@ public class Gui {
         actions.add(status);
 
         Appearance root = new Appearance();
+        JPanel tools = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        JButton decompile = new JButton("Decompile");
+        decompile.addActionListener(e -> new DecompilerWindow(jar(input), jar(output)).setVisible(true));
+        trace.addActionListener(e -> trace());
+        tools.add(trace);
+        tools.add(decompile);
+
         JPanel top = new JPanel();
         top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
         top.add(form);
         top.add(options);
         top.add(actions);
+        top.add(tools);
         top.add(root.controls());
 
         root.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
@@ -226,6 +237,74 @@ public class Gui {
         return chooser;
     }
 
+    private Path jar(JTextField field) {
+        String text = field.getText().strip();
+        return text.isEmpty() ? null : directory.resolve(text);
+    }
+
+    private void trace() {
+        Path jar = jar(input);
+        if (jar == null || !Files.isRegularFile(jar)) {
+            status.setText("Choose an existing input jar");
+            return;
+        }
+        String arguments = JOptionPane.showInputDialog(frame,
+                "Trace run EXECUTES this jar with your full permissions. The sandbox does not apply.\n"
+                        + "Only continue in a disposable VM if you do not trust it.\n\n"
+                        + "Program arguments (separated by spaces, can be empty):",
+                "Run the jar", JOptionPane.WARNING_MESSAGE);
+        if (arguments == null) {
+            return;
+        }
+        try {
+            Path agent = Path.of(TraceAgent.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            if (!Files.isRegularFile(agent)) {
+                status.setText("Trace run needs ZByte started from its packaged jar");
+                return;
+            }
+            Path results = Files.createTempDirectory(jar.getParent(), "zbyte-trace-");
+            List<String> command = new ArrayList<>(List.of(java(),
+                    "-javaagent:" + agent + "=" + results, "-jar", jar.toString()));
+            if (!arguments.isBlank()) {
+                command.addAll(List.of(arguments.strip().split("\\s+")));
+            }
+            start(new ProcessBuilder(command).directory(results.toFile()), () -> recover(jar, results));
+        } catch (Exception e) {
+            showError("Could not start the trace", e);
+        }
+    }
+
+    private void recover(Path jar, Path results) {
+        Path classes = results.resolve("classes");
+        if (!Files.isDirectory(classes)) {
+            return;
+        }
+        try {
+            Path recovered = results.resolve("recovered.jar");
+            int count = Recovery.merge(jar, classes, recovered);
+            log.append("\nStrings, reflection and loaded classes: " + results.resolve("trace.txt")
+                    + "\n" + count + " new or changed classes added to: " + recovered
+                    + "\nUse that jar as the input to deobfuscate them.\n");
+        } catch (IOException e) {
+            showError("Could not build recovered.jar", e);
+        }
+    }
+
+    private static String java() {
+        return Path.of(System.getProperty("java.home"), "bin", "java").toString();
+    }
+
+    private void start(ProcessBuilder builder, Runnable onExit) throws IOException {
+        process = builder.redirectErrorStream(true).start();
+        log.setText("");
+        setRunning(true);
+        status.setText("Running");
+        Process current = process;
+        Thread reader = new Thread(() -> pump(current, onExit), "zbyte-output");
+        reader.setDaemon(true);
+        reader.start();
+    }
+
     private void execute(boolean detectOnly) {
         String in = input.getText().strip();
         String out = output.getText().strip();
@@ -247,32 +326,22 @@ public class Gui {
             config.toFile().deleteOnExit();
             Files.writeString(config, buildConfig(detectOnly));
 
-            process = new ProcessBuilder(
-                    Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+            start(new ProcessBuilder(
+                    java(),
                     "-Xss512m",
                     "-cp", Stream.of(System.getProperty("java.class.path").split(File.pathSeparator))
                             .map(entry -> Path.of(entry).toAbsolutePath().toString())
                             .collect(Collectors.joining(File.pathSeparator)),
                     Main.class.getName(),
                     "--config", config.toString())
-                    .directory(directory.toFile())
-                    .redirectErrorStream(true)
-                    .start();
+                    .directory(directory.toFile()), () -> {
+            });
         } catch (IOException | RuntimeException e) {
             status.setText("Could not start: " + e.getMessage());
-            return;
         }
-
-        log.setText("");
-        setRunning(true);
-        status.setText("Running");
-        Process current = process;
-        Thread reader = new Thread(() -> pump(current), "zbyte-output");
-        reader.setDaemon(true);
-        reader.start();
     }
 
-    private void pump(Process current) {
+    private void pump(Process current, Runnable onExit) {
         StringBuilder pending = new StringBuilder();
         try (Reader reader = new InputStreamReader(current.getInputStream(), Charset.defaultCharset())) {
             char[] buffer = new char[8192];
@@ -292,6 +361,7 @@ public class Gui {
         current.onExit().thenAccept(done -> SwingUtilities.invokeLater(() -> {
             setRunning(false);
             status.setText(done.exitValue() == 0 ? "Finished" : "Failed or stopped (exit code " + done.exitValue() + ")");
+            onExit.run();
         }));
     }
 
@@ -310,6 +380,7 @@ public class Gui {
     private void setRunning(boolean running) {
         detect.setEnabled(!running);
         run.setEnabled(!running);
+        trace.setEnabled(!running);
         stop.setEnabled(running);
     }
 
