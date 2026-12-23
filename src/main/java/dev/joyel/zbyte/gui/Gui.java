@@ -13,6 +13,7 @@ import java.nio.charset.Charset;
 import java.nio.file.*;
 import java.util.*;
 import java.util.List;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -36,6 +37,8 @@ public class Gui {
     private final JLabel status = new JLabel("Ready");
 
     private Process process;
+    private Map<String, Object> loaded = Map.of();
+    private Path directory = Path.of("").toAbsolutePath();
 
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
@@ -106,6 +109,12 @@ public class Gui {
         actions.add(detect);
         actions.add(run);
         actions.add(stop);
+        JButton load = new JButton("Load config");
+        load.addActionListener(e -> loadConfig());
+        JButton save = new JButton("Save config");
+        save.addActionListener(e -> saveConfig());
+        actions.add(load);
+        actions.add(save);
         actions.add(status);
 
         Appearance root = new Appearance();
@@ -159,14 +168,72 @@ public class Gui {
         return chooser;
     }
 
+    private String buildConfig(boolean detectOnly) {
+        return GuiConfig.merge(loaded, GuiConfig.yaml(input.getText().strip(), output.getText().strip(),
+                classpath.getText().lines().map(String::strip).filter(line -> !line.isEmpty()).toList(),
+                transformers.getText(), detectOnly, patchAsm.isSelected(), sandbox.isSelected()));
+    }
+
+    private void loadConfig() {
+        JFileChooser chooser = configChooser();
+        if (chooser.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        Path file = chooser.getSelectedFile().toPath().toAbsolutePath();
+        try {
+            Map<String, Object> config = GuiConfig.read(Files.readString(file));
+            GuiConfig.Form form = GuiConfig.form(config);
+            loaded = config;
+            directory = file.getParent();
+            input.setText(form.input());
+            output.setText(form.output());
+            classpath.setText(String.join("\n", form.path()));
+            transformers.setText(form.transformers());
+            patchAsm.setSelected(form.patchAsm());
+            sandbox.setSelected(form.sandbox());
+            status.setText("Loaded " + file.getFileName());
+        } catch (IOException | RuntimeException e) {
+            showError("Could not load the config", e);
+        }
+    }
+
+    private void saveConfig() {
+        JFileChooser chooser = configChooser();
+        chooser.setSelectedFile(directory.resolve("config.yml").toFile());
+        if (chooser.showSaveDialog(frame) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        Path file = chooser.getSelectedFile().toPath();
+        if (Files.exists(file) && JOptionPane.showConfirmDialog(frame, "Replace " + file.getFileName() + "?",
+                "Save config", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
+            return;
+        }
+        try {
+            Files.writeString(file, buildConfig(false));
+            status.setText("Saved " + file.getFileName());
+        } catch (IOException | RuntimeException e) {
+            showError("Could not save the config", e);
+        }
+    }
+
+    private void showError(String title, Exception e) {
+        JOptionPane.showMessageDialog(frame, e.getMessage(), title, JOptionPane.ERROR_MESSAGE);
+    }
+
+    private JFileChooser configChooser() {
+        JFileChooser chooser = new JFileChooser(directory.toFile());
+        chooser.setFileFilter(new FileNameExtensionFilter("YAML files", "yml", "yaml"));
+        return chooser;
+    }
+
     private void execute(boolean detectOnly) {
         String in = input.getText().strip();
         String out = output.getText().strip();
-        if (!new File(in).isFile()) {
+        if (!Files.isRegularFile(directory.resolve(in))) {
             status.setText("Choose an existing input jar");
             return;
         }
-        if (!detectOnly && (out.isEmpty() || new File(out).getAbsoluteFile().equals(new File(in).getAbsoluteFile()))) {
+        if (!detectOnly && (out.isEmpty() || directory.resolve(out).normalize().equals(directory.resolve(in).normalize()))) {
             status.setText("Choose an output jar different from the input");
             return;
         }
@@ -178,19 +245,20 @@ public class Gui {
         try {
             Path config = Files.createTempFile("zbyte", ".yml");
             config.toFile().deleteOnExit();
-            Files.writeString(config, GuiConfig.yaml(in, out,
-                    classpath.getText().lines().map(String::strip).filter(line -> !line.isEmpty()).toList(),
-                    transformers.getText(), detectOnly, patchAsm.isSelected(), sandbox.isSelected()));
+            Files.writeString(config, buildConfig(detectOnly));
 
             process = new ProcessBuilder(
                     Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                     "-Xss512m",
-                    "-cp", System.getProperty("java.class.path"),
+                    "-cp", Stream.of(System.getProperty("java.class.path").split(File.pathSeparator))
+                            .map(entry -> Path.of(entry).toAbsolutePath().toString())
+                            .collect(Collectors.joining(File.pathSeparator)),
                     Main.class.getName(),
                     "--config", config.toString())
+                    .directory(directory.toFile())
                     .redirectErrorStream(true)
                     .start();
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             status.setText("Could not start: " + e.getMessage());
             return;
         }
