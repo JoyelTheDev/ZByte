@@ -1,6 +1,5 @@
 package dev.joyel.zbyte.gui;
 
-import com.formdev.flatlaf.FlatDarkLaf;
 import dev.joyel.zbyte.Main;
 import dev.joyel.zbyte.transformers.DelegatingTransformer;
 import dev.joyel.zbyte.transformers.Transformer;
@@ -40,7 +39,7 @@ public class Gui {
 
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
-            FlatDarkLaf.setup();
+            Appearance.applyTheme();
             new Gui().show();
         });
     }
@@ -109,17 +108,19 @@ public class Gui {
         actions.add(stop);
         actions.add(status);
 
+        Appearance root = new Appearance();
         JPanel top = new JPanel();
         top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
         top.add(form);
         top.add(options);
         top.add(actions);
+        top.add(root.controls());
 
-        JPanel root = new JPanel(new BorderLayout(0, 8));
         root.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
         root.add(top, BorderLayout.NORTH);
         root.add(new JScrollPane(log), BorderLayout.CENTER);
 
+        root.refresh();
         frame.setContentPane(root);
         frame.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
         Runtime.getRuntime().addShutdownHook(new Thread(this::kill));
