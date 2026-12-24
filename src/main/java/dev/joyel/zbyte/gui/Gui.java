@@ -108,37 +108,44 @@ public class Gui {
         JPanel options = new JPanel(new FlowLayout(FlowLayout.LEFT));
         options.add(patchAsm);
         options.add(sandbox);
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        actions.add(detect);
-        actions.add(run);
-        actions.add(stop);
+
         JButton load = new JButton("Load config");
         load.addActionListener(e -> loadConfig());
         JButton save = new JButton("Save config");
         save.addActionListener(e -> saveConfig());
-        actions.add(load);
-        actions.add(save);
-        actions.add(status);
-
-        Appearance root = new Appearance();
-        JPanel tools = new JPanel(new FlowLayout(FlowLayout.LEFT));
         JButton decompile = new JButton("Decompile");
         decompile.addActionListener(e -> new DecompilerWindow(jar(input), jar(output)).setVisible(true));
         trace.addActionListener(e -> trace());
-        tools.add(trace);
-        tools.add(decompile);
+        run.putClientProperty("FlatLaf.style", "background: $Component.accentColor; foreground: #ffffff; font: bold");
 
-        JPanel top = new JPanel();
-        top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
-        top.add(form);
-        top.add(options);
-        top.add(actions);
-        top.add(tools);
-        top.add(root.controls());
+        JPanel toolbar = new JPanel(new BorderLayout());
+        toolbar.add(row(FlowLayout.LEFT, load, save), BorderLayout.WEST);
+        toolbar.add(row(FlowLayout.RIGHT, trace, decompile), BorderLayout.EAST);
 
-        root.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
-        root.add(top, BorderLayout.NORTH);
-        root.add(new JScrollPane(log), BorderLayout.CENTER);
+        JPanel setup = new JPanel(new BorderLayout());
+        setup.add(form, BorderLayout.NORTH);
+        setup.add(options, BorderLayout.CENTER);
+
+        JPanel actions = new JPanel(new BorderLayout());
+        actions.add(status, BorderLayout.CENTER);
+        actions.add(row(FlowLayout.RIGHT, detect, stop, run), BorderLayout.EAST);
+
+        JPanel top = new JPanel(new BorderLayout());
+        top.add(setup, BorderLayout.CENTER);
+        top.add(actions, BorderLayout.SOUTH);
+
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, top, new JScrollPane(log));
+        split.setBorder(null);
+        split.setResizeWeight(0);
+
+        Appearance root = new Appearance();
+        root.setBorder(BorderFactory.createEmptyBorder(8, 12, 12, 12));
+        root.add(toolbar, BorderLayout.NORTH);
+        root.add(split, BorderLayout.CENTER);
+
+        JMenuBar menu = new JMenuBar();
+        menu.add(root.menu());
+        frame.setJMenuBar(menu);
 
         root.refresh();
         frame.setContentPane(root);
@@ -147,6 +154,14 @@ public class Gui {
         frame.setSize(820, 720);
         frame.setLocationRelativeTo(null);
         frame.setVisible(true);
+    }
+
+    private static JPanel row(int alignment, JComponent... components) {
+        JPanel panel = new JPanel(new FlowLayout(alignment));
+        for (JComponent component : components) {
+            panel.add(component);
+        }
+        return panel;
     }
 
     private static void addRow(JPanel form, int row, String label, Component field, Component button) {

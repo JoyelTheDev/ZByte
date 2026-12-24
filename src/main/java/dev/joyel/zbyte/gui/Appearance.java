@@ -43,14 +43,20 @@ final class Appearance extends JPanel {
         FlatLaf.setup(THEMES.getOrDefault(PREFERENCES.get("theme", "Dark"), FlatDarkLaf::new).get());
     }
 
-    JPanel controls() {
-        JComboBox<String> theme = new JComboBox<>(THEMES.keySet().toArray(String[]::new));
-        theme.setSelectedItem(PREFERENCES.get("theme", "Dark"));
-        theme.addActionListener(e -> {
-            PREFERENCES.put("theme", (String) theme.getSelectedItem());
-            restyle();
-        });
-        JButton accent = new JButton("Accent colour");
+    JMenu menu() {
+        JMenu themes = new JMenu("Theme");
+        ButtonGroup group = new ButtonGroup();
+        String current = PREFERENCES.get("theme", "Dark");
+        for (String name : THEMES.keySet()) {
+            JRadioButtonMenuItem item = new JRadioButtonMenuItem(name, name.equals(current));
+            item.addActionListener(e -> {
+                PREFERENCES.put("theme", name);
+                restyle();
+            });
+            group.add(item);
+            themes.add(item);
+        }
+        JMenuItem accent = new JMenuItem("Accent colour...");
         accent.addActionListener(e -> {
             Color color = JColorChooser.showDialog(this, "Accent colour", UIManager.getColor("Component.accentColor"));
             if (color != null) {
@@ -58,25 +64,25 @@ final class Appearance extends JPanel {
                 restyle();
             }
         });
-        JButton choose = new JButton("Wallpaper");
+        JMenuItem choose = new JMenuItem("Wallpaper...");
         choose.addActionListener(e -> chooseWallpaper());
-        JButton reset = new JButton("Reset look");
+        JMenuItem reset = new JMenuItem("Reset look");
         reset.addActionListener(e -> {
             PREFERENCES.remove("accent");
             PREFERENCES.remove("wallpaper");
             PREFERENCES.remove("theme");
             wallpaper = null;
-            theme.setSelectedItem("Dark");
+            themes.getItem(0).setSelected(true);
             restyle();
         });
 
-        JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        controls.add(new JLabel("Theme"));
-        controls.add(theme);
-        controls.add(accent);
-        controls.add(choose);
-        controls.add(reset);
-        return controls;
+        JMenu settings = new JMenu("Settings");
+        settings.add(themes);
+        settings.add(accent);
+        settings.add(choose);
+        settings.addSeparator();
+        settings.add(reset);
+        return settings;
     }
 
     void refresh() {
@@ -140,7 +146,7 @@ final class Appearance extends JPanel {
     private static void setTransparent(Container parent, boolean transparent) {
         for (Component child : parent.getComponents()) {
             if (child instanceof JPanel || child instanceof JScrollPane || child instanceof JViewport
-                    || child instanceof JTextArea || child instanceof JCheckBox) {
+                    || child instanceof JTextArea || child instanceof JCheckBox || child instanceof JSplitPane) {
                 ((JComponent) child).setOpaque(!transparent);
             }
             if (child instanceof Container container) {
