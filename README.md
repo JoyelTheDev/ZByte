@@ -2,6 +2,12 @@
 
 A Java bytecode deobfuscator. Give it an obfuscated jar and a list of transformers, and it writes a cleaner jar you can read in a decompiler.
 
+<p align="center">
+  <img src="assets/zbytepic.png"
+       alt="JByteMod ReForked v2.9.5"
+       width="100%">
+</p>
+
 ZByte started as a fork of [java-deobfuscator](https://github.com/java-deobfuscator/deobfuscator) by Sam Sun, which is no longer maintained.
 
 ## What it can do
