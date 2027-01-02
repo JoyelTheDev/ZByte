@@ -38,14 +38,6 @@ Work on any jar. Run `detect: true` to see which apply.
 - `UnknownAttributeRemovingTransformer`, `FrameRemovingTransformer`, `UselessPopCleanTransformer`
 - `UnusedMethodRemoverTransformer`, `VariableTableNormalizingTransformer`, `EnumNameRestorationTransformer`
 
-## zkm (Zelix KlassMaster 26)
-
-- `zkm.ZkmTransformer`: resolves `invokedynamic` member and call hiding. `cleanFlow` [false], `maxPasses` [8]
-
-## zelix (older Zelix)
-
-- `zelix.StringEncryptionTransformer` (`cleanup` [true]), `zelix.ReflectionObfuscationTransformer` (`cleanup` [true]), `zelix.FlowObfuscationTransformer`
-- `zelix.string.SimpleStringEncryptionTransformer`, `zelix.string.EnhancedStringEncryptionTransformer`: see the note below
 
 ## dasho, allatori
 

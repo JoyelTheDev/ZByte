@@ -38,12 +38,6 @@ public class Transformers {
     }
     
     
-    public static class Zelix {
-        public static final Class<? extends Transformer> STRING_ENCRYPTION_SIMPLE = dev.joyel.zbyte.transformers.zelix.string.SimpleStringEncryptionTransformer.class;
-        public static final Class<? extends Transformer> STRING_ENCRYPTION_ENHANCED = dev.joyel.zbyte.transformers.zelix.string.EnhancedStringEncryptionTransformer.class;
-        public static final Class<? extends Transformer> REFLECTION_OBFUSCATION = dev.joyel.zbyte.transformers.zelix.ReflectionObfuscationTransformer.class;
-        public static final Class<? extends Transformer> FLOW_OBFUSCATION = dev.joyel.zbyte.transformers.zelix.FlowObfuscationTransformer.class;
-    }
 
     public static class Normalizer {
         public static final Class<? extends Transformer> PACKAGE_NORMALIZER = dev.joyel.zbyte.transformers.normalizer.PackageNormalizer.class;

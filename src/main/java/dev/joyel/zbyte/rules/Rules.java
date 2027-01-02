@@ -5,11 +5,6 @@ import java.util.List;
 import com.google.common.collect.ImmutableList;
 import dev.joyel.zbyte.rules.generic.RuleIllegalSignature;
 import dev.joyel.zbyte.rules.normalizer.RuleSourceFileAttribute;
-import dev.joyel.zbyte.rules.zelix.RuleEnhancedStringEncryption;
-import dev.joyel.zbyte.rules.zelix.RuleMethodParameterChangeStringEncryption;
-import dev.joyel.zbyte.rules.zelix.RuleReflectionDecryptor;
-import dev.joyel.zbyte.rules.zelix.RuleSimpleStringEncryption;
-import dev.joyel.zbyte.rules.zelix.RuleSuspiciousClinit;
 import dev.joyel.zbyte.rules.universal.*;
 
 public class Rules {
@@ -20,12 +15,6 @@ public class Rules {
 
             // Normalizer
             new RuleSourceFileAttribute(),
-            // Zelix
-            new RuleSuspiciousClinit(),
-            new RuleReflectionDecryptor(),
-            new RuleSimpleStringEncryption(),
-            new RuleEnhancedStringEncryption(),
-            new RuleMethodParameterChangeStringEncryption(),
 
             // Dash-O
             new dev.joyel.zbyte.rules.dasho.RuleStringDecryptor(),

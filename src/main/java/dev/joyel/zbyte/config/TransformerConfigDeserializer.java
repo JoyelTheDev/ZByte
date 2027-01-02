@@ -24,7 +24,6 @@ public class TransformerConfigDeserializer extends ValueDeserializer<Transformer
             "general.peephole.",
             "general.removers.",
             "normalizer.",
-            "zelix.",
             "zkm.",
             "dasho.",
             "allatori.",
